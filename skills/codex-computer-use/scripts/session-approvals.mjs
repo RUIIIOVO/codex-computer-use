@@ -66,13 +66,15 @@ function writeStore(path, store) {
 function appRequest(message) {
   const p = message.params;
   const meta = p?._meta;
-  if (message.method !== 'elicitation/create' || (p.mode ?? 'form') !== 'form' ||
+  if (message.method !== 'elicitation/create' || ('mode' in p && p.mode !== 'form') ||
       meta?.connector_id !== 'computer-use' || meta.codex_approval_kind !== 'mcp_tool_call' ||
       !Array.isArray(meta.persist) || !meta.persist.includes('session') ||
       p.requestedSchema?.type !== 'object' ||
       !p.requestedSchema.properties || typeof p.requestedSchema.properties !== 'object' ||
       Array.isArray(p.requestedSchema.properties) || Object.keys(p.requestedSchema.properties).length !== 0 ||
-      p.requestedSchema.required?.length || typeof meta.tool_params?.app !== 'string' ||
+      ('required' in p.requestedSchema &&
+        (!Array.isArray(p.requestedSchema.required) || p.requestedSchema.required.length !== 0)) ||
+      typeof meta.tool_params?.app !== 'string' ||
       !meta.tool_params.app.includes('.') || typeof meta.riskLevel !== 'string') return null;
   const display = meta.tool_params_display?.find?.(item => item?.name === 'app')?.value;
   return {
@@ -167,7 +169,7 @@ export function createSessionApprovals(options = {}) {
       let persist = 'session';
       if (req.persistable && alwaysAllow && requestedPersist !== 'session') {
         try {
-          // Merge against a fresh read so two live sessions do not drop each other's grants.
+          // A fresh-read merge reduces stale writes but is not a cross-process transaction.
           const fresh = readStore(storePath);
           fresh.apps[req.app] = {
             app: req.app,

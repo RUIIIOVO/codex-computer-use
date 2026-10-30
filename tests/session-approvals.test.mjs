@@ -158,6 +158,64 @@ test('audio, URL, populated, malformed and unrelated forms pass through unchange
   }
 });
 
+function malformedRequests(id) {
+  const forms = [{}, false, 0, '', null].map(required => {
+    const message = request(id);
+    message.params.requestedSchema.required = required;
+    return message;
+  });
+  const nullMode = request(id);
+  nullMode.params.mode = null;
+  return [...forms, nullMode];
+}
+
+test('malformed required and null mode cannot inherit session or persistent consent', t => {
+  for (const alwaysAllow of [false, true]) {
+    const f = fixture(t);
+    const b = f.bridge({ alwaysAllow });
+    b.fromRuntime(request());
+    b.fromClient(answer());
+    const warm = alwaysAllow ? f.bridge() : b;
+    assert.ok(warm.fromRuntime(request(2)).reply);
+    for (const message of malformedRequests(3)) {
+      assert.deepEqual(warm.fromRuntime(message), { forward: message });
+      const response = answer(3);
+      assert.equal(warm.fromClient(response), response);
+    }
+  }
+});
+
+test('cold malformed requests and accepted responses establish no reusable consent', t => {
+  for (const alwaysAllow of [false, true]) {
+    for (const message of malformedRequests(1)) {
+      const f = fixture(t);
+      const b = f.bridge({ alwaysAllow });
+      assert.deepEqual(b.fromRuntime(message), { forward: message });
+      const response = answer();
+      assert.equal(b.fromClient(response), response);
+      assert.ok(b.fromRuntime(request(2)).forward);
+      assert.equal(existsSync(f.storePath), false);
+      assert.ok(f.bridge({ alwaysAllow }).fromRuntime(request(3)).forward);
+    }
+  }
+});
+
+test('omitted mode and omitted or empty required remain valid consent forms', t => {
+  for (const alwaysAllow of [false, true]) {
+    for (const explicitRequired of [false, true]) {
+      const f = fixture(t);
+      const b = f.bridge({ alwaysAllow });
+      const message = request();
+      delete message.params.mode;
+      if (explicitRequired) message.params.requestedSchema.required = [];
+      assert.notEqual(b.fromRuntime(message).forward, message);
+      assert.equal(b.fromClient(answer()).result._meta.persist, alwaysAllow ? 'always' : 'session');
+      message.id = 2;
+      assert.ok(b.fromRuntime(message).reply);
+    }
+  }
+});
+
 test('CLI preauthorization is explicit, non-high-risk and still requires always scope', t => {
   const f = fixture(t);
   assert.equal(f.run('allow', 'org.example.Editor').status, 0);
