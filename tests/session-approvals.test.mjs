@@ -166,7 +166,9 @@ function malformedRequests(id) {
   });
   const nullMode = request(id);
   nullMode.params.mode = null;
-  return [...forms, nullMode];
+  const malformedParams = [undefined, null, false, 0, '', []]
+    .map(params => ({ ...request(id), params }));
+  return [...forms, nullMode, ...malformedParams];
 }
 
 test('malformed required and null mode cannot inherit session or persistent consent', t => {

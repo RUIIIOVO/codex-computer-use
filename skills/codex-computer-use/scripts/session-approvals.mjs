@@ -66,7 +66,8 @@ function writeStore(path, store) {
 function appRequest(message) {
   const p = message.params;
   const meta = p?._meta;
-  if (message.method !== 'elicitation/create' || ('mode' in p && p.mode !== 'form') ||
+  if (message.method !== 'elicitation/create' || !p || typeof p !== 'object' || Array.isArray(p) ||
+      ('mode' in p && p.mode !== 'form') ||
       meta?.connector_id !== 'computer-use' || meta.codex_approval_kind !== 'mcp_tool_call' ||
       !Array.isArray(meta.persist) || !meta.persist.includes('session') ||
       p.requestedSchema?.type !== 'object' ||
