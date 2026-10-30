@@ -1,0 +1,31 @@
+# Local maintainer files
+/TODO.md
+/TODO.local.md
+/.local/
+/private/
+/local/
+/.pi/
+/.agents/
+/.claude/
+/.codex/
+
+# Private runtime, auth, and state
+.env
+.env.*
+!.env.example
+**/auth.json
+**/approved.json
+**/approved.json.*
+**/cookies*.json
+/browser/
+/profiles/
+/runs/
+/cache/
+*.log
+*.jsonl
+
+# Dependencies and generated files
+node_modules/
+coverage/
+.DS_Store
+.worktrees/
