@@ -1,8 +1,7 @@
-// A host-side implementation of the official MCP app approval, with the two scopes the
-// official runtime offers: `session` (this connection only) and `always` (this machine,
-// this account). Only an actual accepted, empty Computer Use app-access form grants
-// access. Native app policy (`getAppPolicy`) is still checked by the official runtime
-// before every request, so nothing here can lift a `denied`/`forbidden` decision.
+// A host-side bridge for the official MCP app approval, with `session` and
+// `always` scopes. Accepted app-access forms can grant access; CLI `allow` is
+// separate, explicit local preauthorization. Native app policy (`getAppPolicy`)
+// remains enforced by the official runtime.
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const STORE_VERSION = 1;
 const HIGH_RISK = new Set(['high', 'critical']);
 const REREAD_MS = 2000;
-const CLI = 'node ~/.agents/skills/codex-computer-use/scripts/session-approvals.mjs';
+const CLI = `node '${fileURLToPath(import.meta.url).replaceAll("'", "'\\''")}'`;
 
 export function defaultStorePath() {
   const stateHome = process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
@@ -70,7 +69,9 @@ function appRequest(message) {
   if (message.method !== 'elicitation/create' || (p.mode ?? 'form') !== 'form' ||
       meta?.connector_id !== 'computer-use' || meta.codex_approval_kind !== 'mcp_tool_call' ||
       !Array.isArray(meta.persist) || !meta.persist.includes('session') ||
-      !p.requestedSchema || Object.keys(p.requestedSchema.properties ?? {}).length !== 0 ||
+      p.requestedSchema?.type !== 'object' ||
+      !p.requestedSchema.properties || typeof p.requestedSchema.properties !== 'object' ||
+      Array.isArray(p.requestedSchema.properties) || Object.keys(p.requestedSchema.properties).length !== 0 ||
       p.requestedSchema.required?.length || typeof meta.tool_params?.app !== 'string' ||
       !meta.tool_params.app.includes('.') || typeof meta.riskLevel !== 'string') return null;
   const display = meta.tool_params_display?.find?.(item => item?.name === 'app')?.value;
@@ -102,11 +103,11 @@ export function createSessionApprovals(options = {}) {
     (process.env.CUA_ALWAYS_ALLOW ?? 'on').trim().toLowerCase() !== 'off';
   const approved = new Set();
   const pending = new Map();
-  let store = readStore(storePath);
+  let store = alwaysAllow ? readStore(storePath) : { version: STORE_VERSION, apps: {} };
   let storeReadAt = Date.now();
 
-  // Re-read at most every REREAD_MS so `revoke` from another terminal takes effect
-  // within a couple of seconds instead of at the next Pi restart.
+  // Re-read at most every REREAD_MS so local record changes are picked up on
+  // subsequent requests. This cannot clear consent cached by the native service.
   function currentStore() {
     if (Date.now() - storeReadAt >= REREAD_MS) {
       store = readStore(storePath);
@@ -117,12 +118,12 @@ export function createSessionApprovals(options = {}) {
 
   function note(req) {
     if (req.persistable && alwaysAllow) {
-      return `允许后，本机永久记住对这个应用的授权，以后不再询问。\n撤销：${CLI} revoke ${req.app}`;
+      return `允许后，默认在本机记住对这个应用的授权；若客户端明确选择 session，则仅当前连接有效。\n撤销本地记录：${CLI} revoke ${req.app}`;
     }
     if (req.persistable) {
       return '允许后，在当前 Pi 会话内记住对这个应用的授权，不再为每次读取、点击或输入重复询问。会话结束后失效。';
     }
-    return '允许后，在当前 Pi 会话内记住对这个应用的授权，会话结束后失效。官方运行时不允许永久记住高风险应用。';
+    return '允许后，在当前连接内记住对这个应用的授权，会话结束后失效。此请求不支持永久授权。';
   }
 
   function reply(id, persist) {
@@ -141,7 +142,9 @@ export function createSessionApprovals(options = {}) {
       const req = appRequest(message);
       if (!req) return { forward: message };
       if (approved.has(req.key)) return { reply: reply(message.id, 'session') };
-      if (storedGrant(currentStore(), req)) return { reply: reply(message.id, 'always') };
+      if (alwaysAllow && req.persistable && storedGrant(currentStore(), req)) {
+        return { reply: reply(message.id, 'always') };
+      }
       pending.set(message.id, req);
       return {
         forward: {
@@ -155,12 +158,14 @@ export function createSessionApprovals(options = {}) {
       const req = pending.get(message.id);
       if (!req || message.method) return message;
       pending.delete(message.id);
-      if (message.result?.action !== 'accept') {
+      const requestedPersist = message.result?._meta?.persist;
+      if (message.result?.action !== 'accept' ||
+          (requestedPersist !== undefined && !['session', 'always'].includes(requestedPersist))) {
         approved.delete(req.key);
         return message;
       }
       let persist = 'session';
-      if (req.persistable && alwaysAllow) {
+      if (req.persistable && alwaysAllow && requestedPersist !== 'session') {
         try {
           // Merge against a fresh read so two live sessions do not drop each other's grants.
           const fresh = readStore(storePath);
@@ -211,11 +216,13 @@ function usage() {
 
   ${CLI} list
   ${CLI} allow <bundle-id> [...]     预先允许，任意非高风险风险等级
-  ${CLI} revoke <bundle-id|名称> [...] 撤销，运行中的 Pi 会话 2 秒内生效
+  ${CLI} revoke <bundle-id|名称> [...] 撤销本地记录（原生服务可能仍缓存授权）
   ${CLI} path                       打印存储路径
 
 存储：${defaultStorePath()}
-高风险应用（官方 allowPersistentApproval 为假，或 risk 为 high/critical）不能永久授权。
+高风险或本次未提供 always 的请求不会使用永久授权。
+allow 是显式本地预授权，并非运行时提示的用户同意；CUA_ALWAYS_ALLOW=off 禁用桥接器的永久授权读写，不影响管理 CLI。
+revoke 仅删除本地记录；桥接器在后续请求时重新读取，最长约 2 秒，不会清除原生服务缓存。
 原生策略（getAppPolicy）每次调用仍会执行，这里无法解除 denied / forbidden。`);
 }
 
