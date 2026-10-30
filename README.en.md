@@ -4,23 +4,22 @@
 
 Connect Pi to OpenAI macOS Computer Use already installed on your Mac.
 
-[简体中文](README.md) · **English**
+[中文](README.md) · [English](README.en.md)
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](docs/setup.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![Platform: macOS](https://img.shields.io/badge/platform-macOS-64748b)](docs/setup.md)
 
 </div>
 
-This repository provides a skill and two Node.js scripts with no third-party dependencies. They launch the installed official runtime, relay stdio MCP messages, and cache app consent. The runtime can read native apps' accessibility trees, take screenshots, and perform background clicks, typing, and scrolling. Available capabilities depend on the installed official runtime and the target app.
+A skill and two Node.js scripts with no additional npm dependencies. They reuse the installed official runtime, relay stdio MCP messages, and cache app consent. The runtime reads native app elements, takes screenshots, and performs background clicks, typing, and scrolling. Support depends on the runtime and target app.
 
-This is a community integration, not an official OpenAI project. It includes no desktop driver, official binaries, account data, or browser backend. MIT covers only this repository's code and documentation; official software has separate licensing, availability, and service charges. See [NOTICE](NOTICE).
+This is a community integration. MIT covers this repository's code and documentation; the official OpenAI runtime requires separate installation and has its own licensing and service terms. Official binaries are not distributed here. See [NOTICE](NOTICE).
 
 ## Prerequisites
 
-- A local macOS desktop with the legitimately installed, signed OpenAI Computer Use service and matching plugin runtime, using normal official authentication.
-- Node.js 22 or later for the bridge scripts and offline tests. The actual CUA process uses the command from the official plugin configuration.
-- Pi with a host integration that handles stdio MCP **form elicitation (consent forms)**, such as a properly configured `pi-mcp-adapter`. Paseo is an optional interface.
-- The macOS permissions required by the official software. Cloning this repository alone does not provide desktop control without the official runtime.
+- **macOS** with the signed OpenAI Computer Use service and matching plugin installed, authenticated, and granted the required permissions.
+- **Node.js 22+** for the bridge and tests. The actual CUA process uses the command configured by the official plugin.
+- **Pi and an MCP host that supports consent forms**, such as a properly configured `pi-mcp-adapter`. The host must handle stdio MCP form elicitation; Paseo is an optional interface.
 
 ## Quick start
 
@@ -31,29 +30,26 @@ node skills/codex-computer-use/scripts/launch.mjs --check
 node --test tests/*.test.mjs
 ```
 
-`--check` only checks installation paths and file accessibility. It does not start the service, read consent records, or validate sign-in or app permissions. Follow the [setup guide](docs/setup.md) to add the `codex_computer_use` MCP server, then load the skill:
+`--check` checks paths and file accessibility only. It does not start the service, read consent records, or verify sign-in or app permissions.
+
+Follow the [setup guide](docs/setup.md) to add the `codex_computer_use` MCP server, then load the skill:
 
 ```bash
 pi --skill "$HOME/codex-computer-use/skills/codex-computer-use"
 ```
 
-Ask the agent in Pi to read [SKILL.md](skills/codex-computer-use/SKILL.md) and discover the tools actually exposed by the host. The first call in a fresh CUA session must execute only one `await cua.getState();` or one `await cua.getApp("<bundle-id>");`. Read the returned API documentation and state before proceeding. Loading the skill does not register the MCP server.
+Loading the skill does not register the server. [SKILL.md](skills/codex-computer-use/SKILL.md) requires exactly one entry call in the first invocation, followed by reading the returned documentation and state before acting.
 
-## Consent and operating limits
+## Consent and background operation
 
-- The host displays the initial app consent request. Acceptance defaults to `always` when that scope is offered; an explicit client choice of `session` lasts only for the current connection. High-risk or session-only requests are never persisted.
-- `CUA_ALWAYS_ALLOW=off` disables the bridge's reads and writes of persistent grants; management CLI commands remain available. The default file is `$HOME/.local/state/codex-computer-use/approved.json`; override it with `CUA_APPROVALS_PATH` or `XDG_STATE_HOME`.
-- Normal records match the same app, risk level, and warning text. CLI `allow` is **explicit local preauthorization**: it matches any non-high-risk level and warning for that app, while still requiring `always` to be offered on the current request. It is not evidence that a user answered an actual runtime prompt.
-- `revoke` deletes local records. The bridge reloads them on subsequent requests after at most about two seconds. It does not withdraw current session grants or clear consent cached by the native service. Native `getAppPolicy` checks remain in force.
-- Prefer background accessibility operations, with no physical mouse or foreground activation fallback. Accessibility varies by app, window, and tab. Websites require a separately configured isolated browser; this bridge enables only the `computer` surface.
+- The host displays the initial consent request. Acceptance defaults to `always` only when the official request permits persistence and risk is not high. An explicit `session` choice lasts for the current connection only.
+- `CUA_ALWAYS_ALLOW=off` limits the bridge to session consent caching. Persistent records default to `$HOME/.local/state/codex-computer-use/approved.json`, outside the repository.
+- CLI `allow` is explicit local preauthorization. `revoke` deletes only local records; subsequent requests reload them after at most about two seconds. It does not clear existing session or native service caches. Native `getAppPolicy` remains in force.
 
-```bash
-node skills/codex-computer-use/scripts/session-approvals.mjs list
-node skills/codex-computer-use/scripts/session-approvals.mjs revoke org.example.Editor
-```
+Prefer background accessibility operations, without a physical mouse or foreground activation fallback. Reachable windows and tabs vary by app. Websites use a separately configured isolated browser; this bridge enables only the `computer` surface.
 
-See the [setup guide](docs/setup.md) for all environment variables, preauthorization commands, troubleshooting, and manual validation steps.
+## Validation and license
 
-## Validation scope
+Offline tests use temporary directories, synthetic messages, and fake runtimes. They do not access real consent or authentication files or start the official service. Signing, authentication, host consent cards, and background behavior in real apps still require manual validation.
 
-Offline tests use temporary directories and fake runtime fixtures. They cover consent scope, decline and cancellation, risk and warning changes, unrelated forms, revocation boundaries, and read-only path checks. They do not access real consent or authentication files or start the official service. Signing, authentication, host consent cards, and background behavior in real apps still require manual validation on a Mac with a legitimate installation.
+[Setup, consent commands, and troubleshooting →](docs/setup.md) · [MIT](LICENSE)
