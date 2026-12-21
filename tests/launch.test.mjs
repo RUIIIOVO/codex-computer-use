@@ -65,6 +65,23 @@ test('--check fails clearly for missing or unusable synthetic installations', t 
   f.version('2', { ...f.config, env: {} });
   result = f.check();
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Missing CUA_REPL_NODE_REPL_PATH/);
+  assert.match(result.stderr, /Missing SKY_CUA_SERVICE_PATH/);
+  assert.equal(existsSync(f.marker), false);
+});
+
+test('accepts current node_repl option arguments without a legacy node path', t => {
+  const f = fixture(t);
+  const currentConfig = {
+    command: process.execPath,
+    args: ['--require-browser-access'],
+    env: { SKY_CUA_SERVICE_PATH: f.config.env.SKY_CUA_SERVICE_PATH },
+  };
+  const expected = f.version('26.1120.50957', currentConfig);
+  const result = f.check();
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.source, expected);
+  assert.deepEqual(output.args, ['--require-browser-access']);
+  assert.equal(output.surfaces, 'computer');
   assert.equal(existsSync(f.marker), false);
 });

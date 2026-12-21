@@ -3,6 +3,7 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createSessionApprovals, readJsonLines } from './session-approvals.mjs';
 
 // Reuse the installed OpenAI runtime and its normal authentication unchanged.
@@ -23,12 +24,14 @@ async function resolveRuntime() {
         throw new Error('Missing official cua_repl stdio definition');
       }
       await access(config.command, constants.X_OK);
-      await access(config.args[0], constants.R_OK);
-      const env = { ...process.env, ...config.env, CUA_REPL_ENABLED_SURFACES: 'computer' };
-      for (const key of ['CUA_REPL_NODE_REPL_PATH', 'SKY_CUA_SERVICE_PATH']) {
-        if (!env[key]) throw new Error(`Missing ${key}`);
-        await access(env[key]);
+      for (const arg of config.args) {
+        if (isAbsolute(arg)) await access(arg, constants.R_OK);
+        else if (arg.startsWith('file:')) await access(fileURLToPath(arg), constants.R_OK);
       }
+      const env = { ...process.env, ...config.env, CUA_REPL_ENABLED_SURFACES: 'computer' };
+      if (env.CUA_REPL_NODE_REPL_PATH) await access(env.CUA_REPL_NODE_REPL_PATH);
+      if (!env.SKY_CUA_SERVICE_PATH) throw new Error('Missing SKY_CUA_SERVICE_PATH');
+      await access(env.SKY_CUA_SERVICE_PATH);
       return { configPath, command: config.command, args: config.args, env };
     } catch (error) {
       failures.push(`${version}: ${error.message}`);

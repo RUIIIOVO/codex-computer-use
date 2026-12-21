@@ -8,7 +8,7 @@
 ${CODEX_HOME:-$HOME/.codex}/plugins/cache/openai-bundled/unified-computer-use/<version>/.mcp.json
 ```
 
-It sorts version directory names in descending numeric-aware order, then selects the first usable `mcpServers.cua_repl` stdio definition. It checks the executable, the first runtime argument, `CUA_REPL_NODE_REPL_PATH`, and `SKY_CUA_SERVICE_PATH`. It inherits the process environment, overlays the official definition's environment, and sets `CUA_REPL_ENABLED_SURFACES=computer`.
+It sorts version directory names in descending numeric-aware order, then selects the first usable `mcpServers.cua_repl` stdio definition. It checks the executable, absolute or `file:` runtime arguments, an optional `CUA_REPL_NODE_REPL_PATH`, and `SKY_CUA_SERVICE_PATH`. Option arguments such as `--require-browser-access` remain arguments and are not treated as file paths. It inherits the process environment, overlays the official definition's environment, and sets `CUA_REPL_ENABLED_SURFACES=computer`.
 
 The launcher trusts the local official installation. Its checks establish file accessibility, not signatures, provenance, authentication, or API compatibility. Do not point `CODEX_HOME` at an untrusted plugin tree. Do not copy the official runtime into this skill or replace its authentication flow.
 
